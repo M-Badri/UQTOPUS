@@ -87,10 +87,11 @@ class Rollout:
 
     @property
     def fraction_at_bounds(self) -> float:
-        """Share of recorded action components that reached or passed their bounds."""
-        low = np.asarray(self.artifact.spec.action.low)
-        high = np.asarray(self.artifact.spec.action.high)
-        return float(np.mean((self.actions <= low) | (self.actions >= high)))
+        """Share of applied action components that sit at their bounds."""
+        action = self.artifact.spec.action
+        applied = np.concatenate([action.applied(ds["action"].values) for ds in self.episodes])
+        at_bounds = (applied <= np.asarray(action.low)) | (applied >= np.asarray(action.high))
+        return float(np.mean(at_bounds))
 
     def _stack(self, name: str) -> np.ndarray:
         return np.concatenate([ds[name].values for ds in self.episodes], axis=0)

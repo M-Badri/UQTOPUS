@@ -116,6 +116,12 @@ void Foam::uqtopusController::readContract(const dictionary& dict)
             << "the action declares " << low_.size() << " lower bounds and "
             << high_.size() << " upper bounds" << abort(FatalError);
     }
+
+    if (act.found("increment"))
+    {
+        increment_ = scalarField(act.lookup("increment"));
+        start_ = scalarField(act.lookup("start"));
+    }
 }
 
 
@@ -342,6 +348,8 @@ Foam::uqtopusController::uqtopusController
     rampFraction_(0),
     low_(),
     high_(),
+    increment_(),
+    start_(),
     seed_(0),
     deterministic_(false),
     curTimeIndex_(-1),
@@ -379,6 +387,31 @@ Foam::uqtopusController::uqtopusController
     actionOld_.setSize(policy_->actDim(), 0);
     actionNew_.setSize(policy_->actDim(), 0);
     action_.setSize(policy_->actDim(), 0);
+    if (!increment_.empty())
+    {
+        actionNew_ = start_;
+    }
+
+    applied_.setSize(targetNames_.size());
+    forAll(targetNames_, i)
+    {
+        applied_.set
+        (
+            i,
+            new uniformDimensionedScalarField
+            (
+                IOobject
+                (
+                    targetNames_[i] + "Applied",
+                    mesh.time().timeName(),
+                    mesh,
+                    IOobject::NO_READ,
+                    IOobject::NO_WRITE
+                ),
+                dimensionedScalar(dimless, actionNew_[i])
+            )
+        );
+    }
 
     Info<< "uqtopusController: " << policyPath_ << ", contract "
         << policy_->specHash() << ", " << policy_->obsDim()
@@ -554,14 +587,31 @@ void Foam::uqtopusController::update() const
 
         if (Pstream::master())
         {
+            const scalarField output(policy_->act(obs, deterministic_));
             actionOld_ = actionNew_;
-            actionNew_ = policy_->act(obs, deterministic_);
+            if (increment_.empty())
+            {
+                actionNew_ = output;
+            }
+            else
+            {
+                forAll(actionNew_, i)
+                {
+                    const scalar step = increment_[i]*min(max(output[i], -1), 1);
+                    actionNew_[i] = min(max(actionNew_[i] + step, low_[i]), high_[i]);
+                }
+            }
             nActions_++;
-            writeRow(obs, actionNew_);
+            writeRow(obs, output);
         }
         Pstream::scatter(actionOld_);
         Pstream::scatter(actionNew_);
         Pstream::scatter(nActions_);
+
+        forAll(applied_, i)
+        {
+            applied_[i].value() = min(max(actionNew_[i], low_[i]), high_[i]);
+        }
     }
 
     if (nActions_ == 0)

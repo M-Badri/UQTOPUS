@@ -151,6 +151,9 @@ def render_controller(
             ],
         },
     }
+    if spec.action.increment is not None:
+        mapping["action"]["increment"] = list(spec.action.increment)
+        mapping["action"]["start"] = list(spec.action.start)
     return "uqtopusPolicy\n" + format_block(mapping)
 
 

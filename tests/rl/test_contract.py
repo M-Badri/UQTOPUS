@@ -116,6 +116,10 @@ def test_targets_are_positional(targets, expected, names):
         (an_action(targets=[]), "at least one target"),
         (an_action(ramp_fraction=-0.1), "ramp_fraction"),
         (an_action(ramp_fraction=1.5), "ramp_fraction"),
+        (an_action(increment=0.1), "together"),
+        (an_action(start=0.0), "together"),
+        (an_action(increment=0.0, start=0.0), "increment > 0"),
+        (an_action(increment=0.1, start=2.0), "outside"),
         (partial(ObservationSpec, sources=()), "at least one source"),
         (partial(make_spec, control_interval=0.0), "control_interval"),
         (partial(make_spec, start_time=1.0, end_time=0.5), "end_time"),
@@ -124,6 +128,32 @@ def test_targets_are_positional(targets, expected, names):
 def test_invalid_specs_are_rejected(build, match):
     with pytest.raises(ValueError, match=match):
         build()
+
+
+def test_an_absolute_action_keeps_the_contract_it_had(rich):
+    assert "increment" not in rich.to_dict()["action"]
+    assert rich.action.output_bounds == (rich.action.low, rich.action.high)
+    np.testing.assert_array_equal(rich.action.applied(np.array([[-0.5], [0.05]])), [[-0.1], [0.05]])
+
+
+def test_an_incremental_action_accumulates_within_the_bounds():
+    action = ActionSpec(name="a", targets="fg", low=0.0, high=0.99, increment=0.1, start=0.5)
+    applied = action.applied(np.array([[1.0], [1.0], [5.0], [-1.0], [-0.5], [1.0], [1.0], [1.0]]))
+
+    np.testing.assert_allclose(applied[:, 0], [0.6, 0.7, 0.8, 0.7, 0.65, 0.75, 0.85, 0.95])
+    np.testing.assert_allclose(action.applied(np.array([[1.0]]) * np.ones((7, 1)))[-1], [0.99])
+    assert action.output_bounds == ((-1.0,), (1.0,))
+
+
+def test_an_incremental_spec_round_trips_and_has_its_own_hash(rich):
+    incremental = make_spec(
+        sources=rich.observation.sources,
+        action=ActionSpec(name="Q", targets="jet", low=-0.1, high=0.1, ramp_fraction=0.5,
+                          increment=0.02, start=0.0),
+        start_time=rich.start_time,
+    )
+    assert PolicySpec.from_json(incremental.to_json()) == incremental
+    assert incremental.hash != rich.hash
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +404,18 @@ def test_every_target_reaches_the_block_with_its_component(tmp_path):
     assert "name            rate;\n" in text and "component       0;" in text
     assert "name            quality;\n" in text and "component       1;" in text
     assert "rampFraction    0.5;" in text
+    assert "increment" not in text
+
+
+def test_an_incremental_action_reaches_the_block(tmp_path):
+    spec = make_spec(
+        action=ActionSpec(name="Q", targets=("rate", "quality"), low=0.0, high=1.0,
+                          increment=(0.1, 0.2), start=(0.5, 0.0))
+    )
+    text = render_controller(spec, tmp_path / "p.onnx")
+
+    assert "increment       (0.1 0.2);" in text
+    assert "start           (0.5 0);" in text
 
 
 def test_params_target_the_template_keys(rich, tmp_path):

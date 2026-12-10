@@ -46,7 +46,9 @@ Foam::Function1s::uqtopusPolicy::uqtopusPolicy
     controller_(uqtopusController::New(mesh(name, dict))),
     target_(dict.lookup<word>("action")),
     component_(controller_.component(target_)),
-    value_(dict.lookup<scalar>("value"))
+    value_(dict.lookup<scalar>("value")),
+    scale_(dict.lookupOrDefault<scalar>("scale", 1)),
+    offset_(dict.lookupOrDefault<scalar>("offset", 0))
 {
     if (component_ < 0 || component_ >= controller_.actDim())
     {
@@ -64,7 +66,9 @@ Foam::Function1s::uqtopusPolicy::uqtopusPolicy(const uqtopusPolicy& f)
     controller_(f.controller_),
     target_(f.target_),
     component_(f.component_),
-    value_(f.value_)
+    value_(f.value_),
+    scale_(f.scale_),
+    offset_(f.offset_)
 {}
 
 
@@ -76,7 +80,9 @@ Foam::Function1s::uqtopusPolicy::~uqtopusPolicy()
 
 Foam::scalar Foam::Function1s::uqtopusPolicy::value(const scalar) const
 {
-    return controller_.active() ? controller_.action()[component_] : value_;
+    return controller_.active()
+        ? offset_ + scale_*controller_.action()[component_]
+        : value_;
 }
 
 
@@ -97,6 +103,8 @@ void Foam::Function1s::uqtopusPolicy::write(Ostream& os) const
 {
     writeEntry(os, "action", target_);
     writeEntry(os, "value", value_);
+    writeEntry(os, "scale", scale_);
+    writeEntry(os, "offset", offset_);
 }
 
 

@@ -4,8 +4,9 @@ Class
 
 Description
     Scalar Function1 set by one component of the uqtopusController action,
-    read from a dictionary passed by reference from its file. Returns value
-    until the first decision.
+    read from a dictionary passed by reference from its file. Returns
+    offset + scale*action while a decision is in force, and value until the
+    first decision.
 
 Usage
     \verbatim
@@ -14,6 +15,8 @@ Usage
         type            uqtopusPolicy;
         action          targetA;
         value           0;
+        scale           1;
+        offset          0;
     }
     \endverbatim
 
@@ -21,6 +24,8 @@ Usage
         Property | Description                     | Required | Default
         action   | target name in the controller   | yes      |
         value    | value before the first decision | yes      |
+        scale    | factor on the action component  | no       | 1
+        offset   | added after the scale           | no       | 0
     \endtable
 
 SourceFiles
@@ -51,6 +56,10 @@ class uqtopusPolicy
 
     scalar value_;
 
+    scalar scale_;
+
+    scalar offset_;
+
     static const fvMesh& mesh(const word& name, const dictionary& dict);
 
 
@@ -64,7 +73,7 @@ public:
 
     virtual ~uqtopusPolicy();
 
-    // The action component while a decision is in force, value before
+    // offset + scale*action while a decision is in force, value before
     virtual scalar value(const scalar t) const;
 
     virtual scalar integral(const scalar t1, const scalar t2) const;

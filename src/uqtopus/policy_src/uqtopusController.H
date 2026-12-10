@@ -5,7 +5,10 @@ Class
 Description
     One policy decision per control step, shared through the mesh registry by
     every target of the action. Owns the policy, the probes, the schedule, the
-    ramp, the bounds and the trajectory file.
+    ramp, the bounds and the trajectory file. With an increment, each decision
+    moves the applied value by up to increment from the previous one. The
+    value each target reaches at the end of the ramp is published in the
+    registry as <target>Applied, for a registry source to observe.
 
 SourceFiles
     uqtopusController.C
@@ -20,6 +23,7 @@ SourceFiles
 #include "regIOobject.H"
 #include "fvMesh.H"
 #include "OFstream.H"
+#include "uniformDimensionedFields.H"
 #include "onnxPolicy.H"
 
 namespace Foam
@@ -66,6 +70,8 @@ class uqtopusController
     scalar rampFraction_;
     scalarField low_;
     scalarField high_;
+    scalarField increment_;
+    scalarField start_;
     label seed_;
     bool deterministic_;
 
@@ -78,6 +84,7 @@ class uqtopusController
     mutable scalarField actionOld_;
     mutable scalarField actionNew_;
     mutable scalarField action_;
+    mutable PtrList<uniformDimensionedScalarField> applied_;
     mutable label curTimeIndex_;
     mutable label nActions_;
 

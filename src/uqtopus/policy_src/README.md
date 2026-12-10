@@ -8,7 +8,7 @@ One OpenFOAM library, `libuqtopusPolicy.so`. The solver loads it and finds three
 | `uqtopusController.C/.H` | one decision per control step, shared by every target. Owns the probes, the schedule, the ramp, the bounds and the trajectory file | `onnxPolicy`, finiteVolume |
 | `uqtopusBoundaryConditionFvPatchField.C/.H` | the boundary condition, registered as `uqtopusBoundaryCondition`. Takes one component of the action and writes it on its patch | `uqtopusController` |
 | `uqtopusSource.C/.H` | the source term, an `fvModel` registered as `uqtopusSource`. Takes one component of the action and adds it to the equation of one field in a set of cells | `uqtopusController` |
-| `uqtopusPolicyFunction1.C/.H` | a `Function1<scalar>` registered as `uqtopusPolicy`. Returns one component of the action wherever the solver reads a scalar input through `Function1<scalar>::New` | `uqtopusController` |
+| `uqtopusPolicyFunction1.C/.H` | a `Function1<scalar>` registered as `uqtopusPolicy`. Returns one component of the action, times an optional `scale` plus an optional `offset`, wherever the solver reads a scalar input through `Function1<scalar>::New` | `uqtopusController` |
 
 `uqtopusController` lives in the mesh registry, so N targets driven by the same policy see the same action vector.  Any new kind of target finds it the same way, with `uqtopusController::New(mesh, dict)`, and reads its own component.
 
@@ -21,7 +21,7 @@ Once per control interval:
 3. it ramps linearly from the previous action over `rampFraction` of the interval, and appends one row to `postProcessing/uqtopusPolicy/<startTime>/trajectory.dat`;
 4. every target takes its own component and applies it. The boundary condition writes `direction * action[component]` on the faces of its patch.
 
-The graph returns the sampled action, and the controller clips it to the action bounds. The draw is made in the solver, and not inside the graph, because an ONNX random operator takes its seed as a graph attribute: every episode of one training iteration shares a single policy file, so an in-graph draw would make them all identical.
+The graph returns the sampled action, and the controller clips it to the action bounds. With `increment` and `start` in the action block, the controller instead clips each output to [-1, 1], adds `increment` times it to the previous applied value, starting from `start`, and clips the sum to the bounds; the trajectory keeps the raw output. The value each target reaches at the end of the ramp is published in the registry as `<target>Applied`, which a registry source can read as an observation. The draw is made in the solver, and not inside the graph, because an ONNX random operator takes its seed as a graph attribute: every episode of one training iteration shares a single policy file, so an in-graph draw would make them all identical.
 
 Two guards matter and neither raises an error when it is missing:
 
@@ -139,13 +139,14 @@ heater
 }
 ```
 
-A scalar input that the solver reads with `Function1<scalar>::New` takes a `uqtopusPolicy` entry. `action` names the target and `value` is returned until the first decision; both are required:
+A scalar input that the solver reads with `Function1<scalar>::New` takes a `uqtopusPolicy` entry. `action` names the target and `value` is returned until the first decision; both are required. While a decision is in force the entry returns `offset + scale*action`, with `scale` 1 and `offset` 0 when left out, so two inputs can take the same component, such as two fractions that add up to one:
 
 ```
 modelA
 {
-    inputA          { type uqtopusPolicy; action targetA; value 0; }
-    inputB          { type scale; scale { type uqtopusPolicy; action targetB; value 0.5; } value 2; }
+    inputA          { type uqtopusPolicy; action targetA; value 0.7; }
+    inputB          { type uqtopusPolicy; action targetA; value 0.3; scale -1; offset 1; }
+    inputC          { type scale; scale { type uqtopusPolicy; action targetB; value 0.5; } value 2; }
 }
 ```
 

@@ -49,9 +49,10 @@ class _SpacesOnlyEnv(gym.Env):
         self.observation_space = gym.spaces.Box(
             low=-np.inf, high=np.inf, shape=(spec.obs_dim,), dtype=np.float32
         )
+        low, high = spec.action.output_bounds
         self.action_space = gym.spaces.Box(
-            low=np.asarray(spec.action.low, dtype=np.float32),
-            high=np.asarray(spec.action.high, dtype=np.float32),
+            low=np.asarray(low, dtype=np.float32),
+            high=np.asarray(high, dtype=np.float32),
             dtype=np.float32,
         )
 

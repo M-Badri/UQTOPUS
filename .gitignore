@@ -41,6 +41,7 @@ ipython_config.py
 **/data/
 
 # my folder for uq experiments
+studies/*
 experiments/*
 */experiments/*
 tests/**/output/
@@ -49,6 +50,7 @@ docs/*
 
 .env
 .vscode/
+uv.lock
 
 # Installer logs
 pip-log.txt

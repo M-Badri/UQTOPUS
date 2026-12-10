@@ -12,6 +12,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, ClassVar, Sequence
 
+import numpy as np
+
 Vec3 = tuple[float, float, float]
 
 @dataclass(frozen=True)
@@ -190,6 +192,16 @@ class ActionSpec:
         ramp_fraction (float): the solver ramps linearly from the previous
             action to the new one over this fraction of the control interval.
             0 means an immediate step.
+        increment (float, sequence of float or None): when given, each policy
+            output, clipped to [-1, 1], moves the applied value by up to this
+            amount from the previous applied value, and the result is clipped
+            to [low, high]. Scalar or one per target. None means the policy
+            output is the applied value.
+        start (float, sequence of float or None): the applied value before the
+            first decision, required with increment.
+
+    The solver publishes the value each target reaches at the end of the ramp
+    in the registry as '<target>Applied', which a RegistrySource can observe.
     """
 
     name: str
@@ -197,6 +209,8 @@ class ActionSpec:
     low: float | Sequence[float]
     high: float | Sequence[float]
     ramp_fraction: float = 0.0
+    increment: float | Sequence[float] | None = None
+    start: float | Sequence[float] | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.targets, str):
@@ -209,8 +223,13 @@ class ActionSpec:
             raise ValueError(f"ActionSpec has duplicate targets: {list(targets)}")
         object.__setattr__(self, "targets", targets)
 
-        for label in ("low", "high"):
+        if (self.increment is None) != (self.start is None):
+            raise ValueError("ActionSpec takes increment and start together")
+
+        for label in ("low", "high", "increment", "start"):
             value = getattr(self, label)
+            if value is None:
+                continue
             if isinstance(value, (int, float)):
                 values = (float(value),) * len(targets)
             else:
@@ -225,10 +244,43 @@ class ActionSpec:
             raise ValueError(f"ActionSpec requires low < high, got {self.low} and {self.high}")
         if not 0.0 <= self.ramp_fraction <= 1.0:
             raise ValueError(f"ramp_fraction must be in [0, 1], got {self.ramp_fraction}")
+        if self.increment is not None:
+            if not all(step > 0 for step in self.increment):
+                raise ValueError(f"ActionSpec requires increment > 0, got {self.increment}")
+            if not all(lo <= s <= hi for lo, s, hi in zip(self.low, self.start, self.high)):
+                raise ValueError(f"ActionSpec.start {self.start} lies outside [low, high]")
 
     @property
     def n_components(self) -> int:
         return len(self.targets)
+
+    @property
+    def output_bounds(self) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Bounds the solver clips the policy output to, before it is applied."""
+        if self.increment is None:
+            return self.low, self.high
+        return (-1.0,) * self.n_components, (1.0,) * self.n_components
+
+    def applied(self, actions: np.ndarray) -> np.ndarray:
+        """
+        Values the solver applies over one episode, at the end of each ramp.
+
+        Parameters:
+            actions (np.ndarray): policy outputs, shape (n_steps, n_components).
+
+        Returns:
+            np.ndarray of the same shape.
+        """
+        low, high = np.asarray(self.low), np.asarray(self.high)
+        if self.increment is None:
+            return np.clip(actions, low, high)
+        steps = np.asarray(self.increment) * np.clip(actions, -1.0, 1.0)
+        values = np.empty(steps.shape)
+        current = np.asarray(self.start, dtype=float)
+        for i, step in enumerate(steps):
+            current = np.clip(current + step, low, high)
+            values[i] = current
+        return values
 
     def component_names(self) -> list[str]:
         if self.n_components == 1:
@@ -243,7 +295,10 @@ class ActionSpec:
             "low": list(self.low),
             "high": list(self.high),
             "ramp_fraction": self.ramp_fraction,
-        }
+        } | ({} if self.increment is None else {
+            "increment": list(self.increment),
+            "start": list(self.start),
+        })
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ActionSpec":
